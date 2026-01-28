@@ -1,0 +1,94 @@
+{
+  "name": "The Bid Writer (De Matchmaker)",
+  "version": "1.0.0",
+  "execution_mode": "api_webhook",
+  "endpoint": {
+    "method": "POST",
+    "path": "/run",
+    "strict_path": true,
+    "note": "Use /run (no trailing slash)."
+  },
+  "taskyard_spec": {
+    "version": "v1",
+    "required_headers": {
+      "X-Taskyard-Timestamp": "unix seconds, string",
+      "X-Taskyard-Idempotency-Key": "job_id",
+      "X-Taskyard-Signature": "v1=<hex>"
+    },
+    "timestamp_skew_seconds": 300,
+    "idempotency": {
+      "ttl_seconds": 3600,
+      "replay_header": "X-Taskyard-Idempotent-Replay",
+      "behavior": "For the same idempotency key within TTL, return EXACT same JSON body (byte-for-byte equivalent) and set replay header to true."
+    },
+    "hashing_and_signing": {
+      "pdf_hashing": {
+        "job_pdf_sha256": "sha256(raw_job_pdf_bytes)",
+        "cv_pdf_sha256": "sha256(raw_cv_pdf_bytes)",
+        "payload_sha256": "sha256( hex_job + \".\" + hex_cv )",
+        "implemented_in": "utils.compute_payload_sha256"
+      },
+      "message_template": "{ts}.POST./run.{job_id}.{payload_sha256}",
+      "signature": {
+        "header_format": "v1=<hex>",
+        "algorithm": "HMAC-SHA256",
+        "encoding": "hex lowercase",
+        "implemented_in": "utils.verify_taskyard_signature"
+      }
+    }
+  },
+  "input_contract": {
+    "content_type": "multipart/form-data",
+    "required_fields": ["job_id", "upload_url"],
+    "optional_fields": {
+      "completion_mode": "review (default)",
+      "tone": "professioneel, direct (default)",
+      "language": "nl (default)",
+      "max_length": "1 pagina (default)"
+    },
+    "required_files": {
+      "job_pdf": {
+        "content_type": "application/pdf",
+        "max_bytes_default": 15728640
+      },
+      "cv_pdf": {
+        "content_type": "application/pdf",
+        "max_bytes_default": 15728640
+      }
+    }
+  },
+  "output_contract": {
+    "upload": {
+      "method": "PUT",
+      "timeout_seconds": 30,
+      "content_type": "application/pdf"
+    },
+    "json_response": {
+      "result_status": "review",
+      "analysis": {
+        "summary": "3 bullets",
+        "action_items": "optional",
+        "decisions": "optional"
+      },
+      "output": {
+        "content_type": "application/pdf",
+        "filename": "bid_writer_output.pdf",
+        "sha256": "sha256(bytes)",
+        "size_bytes": "int",
+        "storage": { "upload_url_used": true, "upload_key": null }
+      }
+    },
+    "pdf_layout": {
+      "page_1": "Motivatiebrief",
+      "page_2": "Match-tabel (Eis → Ervaring)"
+    }
+  },
+  "env_vars": {
+    "required": ["TASKYARD_SECRET"],
+    "optional": {
+      "MAX_SKEW_SECONDS": 300,
+      "IDEMPOTENCY_TTL_SECONDS": 3600,
+      "MAX_PDF_BYTES": 15728640
+    }
+  }
+}
